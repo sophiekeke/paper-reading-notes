@@ -1,3 +1,10 @@
+# Paper Reading Notes
+
+**Read online: https://sophiekeke.github.io/paper-reading-notes/**
+
+- [Attention Is All You Need 精读报告（Transformer 原始论文）](https://sophiekeke.github.io/paper-reading-notes/papers/1706.03762_attention_is_all_you_need)
+- [Lyapunov spectrum of random neural networks 精读报告](https://sophiekeke.github.io/paper-reading-notes/papers/2610.12426_lyapunov_spectrum_of_random_neural_networks)
+
 ## About These Notes
 
 **Goal**: help myself and other readers understand research papers better. Each note explains, from first principles (第一性原理), what problem the paper solves, its core idea, the background knowledge needed to follow it, and what we can learn from it.
