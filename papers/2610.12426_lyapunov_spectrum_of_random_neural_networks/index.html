@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc 3.13" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Lyapunov spectrum of random neural networks 精读报告</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+  </style>
+  <link rel="stylesheet" href="../../style.css" />
+<link rel='alternate' type='application/rss+xml' title='Paper Reading Notes' href='../../feed.xml'></head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Lyapunov spectrum of random neural networks
+精读报告</h1>
+</header>
+<h1 id="lyapunov-spectrum-of-random-neural-networks-精读报告">Lyapunov
+spectrum of random neural networks 精读报告</h1>
+<ul>
+<li>Paper: arXiv:2610.12426v1 | David G. Clark, Flatiron Institute
+(Simons Foundation) | 2026-10-08 | preprint, not yet peer reviewed | 36
+pages, 4 figures</li>
+<li>Type: theory (analytic derivation + numerical validation)</li>
+<li>Tags: fields=physics.stat-mech (disordered systems), neuro.comp,
+math.dynamical-systems, math.random-matrix, math.operator-algebra (AI’s
+first route) | problem=derive-closed-form (open problem since 1988) |
+bridge=statistical physics cavity method / least squares -&gt; chaos
+theory of high-dim neural networks</li>
+<li>One-line verdict: solves a ~40-year-old open problem named by
+Sompolinsky et al. (1988): the full distribution of Lyapunov exponents
+of the classic random RNN, solid foundational result for comp-neuro and
+stat-phys, with a well-documented AI-assisted derivation.</li>
+</ul>
+<h2 id="三句话看懂">1. 三句话看懂</h2>
+<ol type="1">
+<li>问题：一个 N
+个神经元、随机连接的循环网络会自发进入混沌。以前理论只能算”最混沌的那个方向”有多快发散（最大
+Lyapunov 指数），全部 N 个方向的发散速率（整个谱）只能靠模拟。</li>
+<li>核心想法：把”有多少个方向的发散速率低于
+s”变成一个可计算的”响应函数”（Sec 2.1），再用物理里的 cavity 方法，把 N
+个神经元的问题压缩成 1 个神经元的自洽问题（Sec 2.3）。</li>
+<li>结果与意义：理论和大规模模拟高度吻合（Sec 3）；证明混沌是 extensive
+的（混沌自由度 ∝ N），可以直接算吸引子维度和信息产生速率。</li>
+</ol>
+<h2 id="第一遍值不值得读">2. 第一遍：值不值得读</h2>
+<ul>
+<li>问题为什么重要：随机 RNN（Sompolinsky-Crisanti-Sommers, SCS
+模型）是大脑皮层自发活动的经典模型，也是可训练 RNN 的起点（Sec
+1.3）。原作者 1988 年把”整个 Lyapunov 指数分布”列为 open
+problem，本文原话 “The present work solves this problem.”（Sec 1
+intro）。</li>
+<li>主要结论：the cumulative distribution of exponents = trace of a
+one-step response of the minimum-norm tangent solution; at large N it
+follows from a self-consistent single-site problem; “The resulting
+theory agrees closely with simulations.” (Discussion)</li>
+<li>关键图：Fig. 2 汇总吸引子维度、熵率、participation-ratio
+维度随耦合强度 g 的变化，作者说这些量”now can all be computed from
+theory”（Discussion）。其他图对比 g = 3、5 等时理论谱和模拟谱（Sec
+3）。</li>
+</ul>
+<h2 id="第二遍故事线">3. 第二遍：故事线</h2>
+<ul>
+<li>之前卡在哪里：
+<ul>
+<li>DMFT（动力学平均场）能描述单个神经元统计，得出 g = 1
+时进入混沌；用一个 Schrodinger 型方程只能算最大指数（Sec 1.3）。</li>
+<li>Engelken et al. 用 QR 正交化数值算出全谱，发现谱随 N 收敛，暗示
+extensive chaos，但没有解析理论（Sec 1.3）。</li>
+<li>解析结果只在极限情形有：稳定相（零点附近线性化，用 circular
+law），或者靠 ansatz 近似（Sec 1.3）。</li>
+<li>难点：指数来自 N x N Jacobian 的长时间乘积，且 Jacobian
+里的”增益”依赖于连接矩阵本身（不独立），普通随机矩阵理论不能直接用。</li>
+</ul></li>
+<li>关键突破（一个 insight）：不去算奇异值，而是”整体下移所有指数
+s，然后数有多少方向在衰减”。衰减方向的投影算子正好是一个最小范数问题的响应（Sec
+2.1）。计数问题变成了物理学家擅长算的”响应函数”。</li>
+<li>证据：(a)
+单格点理论能还原已知结果：零点附近的谱和混沌相的最大指数（Sec 3, App
+A/B）；(b) 数值解单格点问题，与大网络模拟比较谱、D_KY、h_KS，“agree
+closely across the computed range of s”（Sec 3）。</li>
+</ul>
+<h2 id="第三遍核心机制第一性原理">4. 第三遍：核心机制（第一性原理）</h2>
+<h3 id="step-1-lyapunov-谱是什么sec-1.1-1.2">Step 1: Lyapunov
+谱是什么（Sec 1.1-1.2）</h3>
+<ul>
+<li>What：沿轨迹的 Jacobian 连乘 M(m)…M(1)（derivative cocycle）的奇异值
+σ_i，λ_i = lim (1/mδ) log σ_i。</li>
+<li>Intuition：一个无穷小的小球被动力学拉成椭球，每根主轴以 e^{λ_i t}
+伸缩。λ&gt;0 的方向就是”蝴蝶效应”的方向。</li>
+<li>为什么要全谱：D_KY（Kaplan-Yorke 维度）= 累加 λ
+到和变负为止的位置，近似”吸引子有几维”；h_KS ≈ 正 λ 之和 =
+系统每秒”产生”多少信息（Pesin
+公式）。两者坐标变换不变，是系统本身的性质。</li>
+<li>类比（ML 视角）：λ 谱就像 RNN 展开后梯度的”奇异值谱的增长率”。λ&gt;0
+对应梯度爆炸方向，λ&lt;0 对应梯度消失方向。</li>
+</ul>
+<h3 id="step-2-把数指数变成响应函数sec-2.1-2.2">Step 2:
+把”数指数”变成”响应函数”（Sec 2.1-2.2）</h3>
+<ul>
+<li>What：令 M_s = e^{-sδ} M（所有指数下移 s）。此时 λ_i &lt; s
+的方向衰减，λ_i &gt; s 的方向增长。F(s) = 指数 &lt; s 的比例 =
+衰减方向的维数 / N。</li>
+<li>Why：直接算 N 个奇异值很难，但”维数”等于某个投影算子 P
+的迹，trace(P) 就是一个可平均的量。</li>
+<li>怎么得到 P：给切空间动力学加一个源，解 v(n+1) = M_s v(n) +
+source。这个方程欠定（初值可以随便选）。选范数最小的解（minimum-norm）：衰减分量只能向前传，增长分量只能向后传，否则会爆。它的一步响应正好是投影到衰减方向的
+P（dichotomy projector）。</li>
+<li>实现：最小范数 = 正则化最小二乘在正则项 η→0
+的极限；最小二乘的正规方程写成”一个场向前、一个场向后”的 2N 维
+forward-backward 系统（Sec 2.2）。</li>
+<li>ML 类比：forward-backward 就是 RNN
+的前向和反向传播（adjoint）；正则化最小二乘就是 ridge regression，η→0
+取最小范数解（伪逆）。</li>
+</ul>
+<h3 id="step-3-cavity-方法降维到单个神经元sec-2.3">Step 3: Cavity
+方法降维到单个神经元（Sec 2.3）</h3>
+<ul>
+<li>What：加入第 N+1 个神经元，问”其余网络对它的影响是什么”。N→∞
+时这个影响只剩：(a) 标准 DMFT 给出的输入统计；(b)
+前向、后向场各一个记忆核（kernel），这两个核要自洽决定。</li>
+<li>Why it works：随机全连接 + N 大 -&gt; 每个连接很弱、和很多独立项相加
+-&gt; 中心极限定理 -&gt;
+其余网络等效成一个高斯场。新加神经元的连接与”旧网络”天然独立，绕开了”增益依赖连接”的难题。</li>
+<li>结果：一个单神经元问题（时间变化的增益从已知 DMFT
+采样，驱动前后两个场），解出来再令 η→0 即得 F(s)。这就是”降维”：N 维
+-&gt; 1 维 + 自洽条件。</li>
+<li>Dimension check：F(s) 是 0 到 1 的比例，与 N 无关 -&gt; 正指数个数 ∝
+N -&gt; extensive chaos。</li>
+<li>可能失效的地方：要求”N→∞ 和 η→0
+两个极限可交换”，作者承认未严格证明，“beyond the expertise of the
+author”（Discussion）；另外假设动力学是单一遍历的不变测度（Sec
+1.1）。</li>
+</ul>
+<h2 id="b.-推导细读公式取自-arxiv-latex-源码-srcmain.texsec-2">4b.
+推导细读（公式取自 arXiv LaTeX 源码 src/main.tex，Sec 2）</h2>
+<h3 id="模型与切空间part-1-开头">模型与切空间（Part 1 开头）</h3>
+<ul>
+<li>网络（Euler 离散，步长
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>&lt;</mo><mi>δ</mi><mo>≤</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">0&lt;\delta\le1</annotation></semantics></math>）：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>δ</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>δ</mi><msub><mo>∑</mo><mi>j</mi></msub><msub><mi>J</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mi>ϕ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">x_i(n+1)=(1-\delta)x_i(n)+\delta\sum_j J_{ij}\phi(x_j(n))</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>∼</mo><mi mathvariant="script">𝒩</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><msup><mi>g</mi><mn>2</mn></msup><mi>/</mi><mi>N</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">J_{ij}\sim\mathcal N(0,g^2/N)</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo>=</mo><mi mathvariant="normal">tanh</mi></mrow><annotation encoding="application/x-tex">\phi=\tanh</annotation></semantics></math>。</li>
+<li>增益
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msup><mi>ϕ</mi><mo>′</mo></msup><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">d_i(n)=\phi&#39;(x_i(n))</annotation></semantics></math>，Jacobian
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>δ</mi><mo stretchy="false" form="postfix">)</mo><mi>I</mi><mo>+</mo><mi>δ</mi><mi>J</mi><mi>D</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">M(n)=(1-\delta)I+\delta J D(n)</annotation></semantics></math>。</li>
+<li>目标量：累积分布
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><mi>#</mi><mo stretchy="false" form="prefix">{</mo><mi>i</mi><mo>:</mo><msub><mi>λ</mi><mi>i</mi></msub><mo>&lt;</mo><mi>s</mi><mo stretchy="false" form="postfix">}</mo></mrow><annotation encoding="application/x-tex">F(s)=\frac1N\#\{i:\lambda_i&lt;s\}</annotation></semantics></math>。</li>
+</ul>
+<h3 id="part-1把计数变成迹精确有限-n-成立">Part
+1：把”计数”变成”迹”（精确，有限 N 成立）</h3>
+<ol type="1">
+<li>平移：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mi>s</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msup><mi>e</mi><mrow><mi>−</mi><mi>δ</mi><mi>s</mi></mrow></msup><mi>M</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>α</mi><mi>s</mi></msub><mi>I</mi><mo>+</mo><msub><mi>β</mi><mi>s</mi></msub><mi>J</mi><mi>D</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">M_s(n)=e^{-\delta s}M(n)=\alpha_s I+\beta_s JD(n)</annotation></semantics></math>，其中
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mi>s</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>δ</mi><mo stretchy="false" form="postfix">)</mo><msup><mi>e</mi><mrow><mi>−</mi><mi>δ</mi><mi>s</mi></mrow></msup></mrow><annotation encoding="application/x-tex">\alpha_s=(1-\delta)e^{-\delta s}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>β</mi><mi>s</mi></msub><mo>=</mo><mi>δ</mi><msup><mi>e</mi><mrow><mi>−</mi><mi>δ</mi><mi>s</mi></mrow></msup></mrow><annotation encoding="application/x-tex">\beta_s=\delta e^{-\delta s}</annotation></semantics></math>。平移后指数变为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>−</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">\lambda_i-s</annotation></semantics></math>，于是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>i</mi></msub><mo>&lt;</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">\lambda_i&lt;s</annotation></semantics></math>
+的方向向前衰减，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">NF(s)</annotation></semantics></math>
+等于衰减方向的个数。</li>
+<li>加源，时间取全体整数：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>M</mi><mi>s</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mi>v</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msup><mi>I</mi><mi>v</mi></msup><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">v(n+1)=M_s(n)v(n)+I^v(n)</annotation></semantics></math>，写成
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mi mathvariant="script">𝒱</mi><mo>=</mo><msup><mi mathvariant="script">ℐ</mi><mi>v</mi></msup></mrow><annotation encoding="application/x-tex">K\mathcal V=\mathcal I^v</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>
+是块双对角矩阵（对角块为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>I</mi><annotation encoding="application/x-tex">I</annotation></semantics></math>，次对角块为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><msub><mi>M</mi><mi>s</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">-M_s(n)</annotation></semantics></math>）。没有初值条件，所以解有
+N 维的自由度。</li>
+<li>选范数最小的解。源只放在时刻
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>（<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>I</mi><mi>v</mi></msup><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">I^v(k)=w</annotation></semantics></math>）。由
+Oseledets
+定理，切空间分解为稳定子空间加不稳定子空间，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>E</mi><mi>s</mi></msup><mo>⊕</mo><msup><mi>E</mi><mi>u</mi></msup></mrow><annotation encoding="application/x-tex">E^s\oplus E^u</annotation></semantics></math>。把
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>
+分成稳定分量
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">P(k+1)w</annotation></semantics></math>
+和不稳定分量
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>I</mi><mo>−</mo><mi>P</mi><mo stretchy="false" form="postfix">)</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">(I-P)w</annotation></semantics></math>：稳定分量向前传，不稳定分量取负号向后传（Eq.
+bounded）。这是唯一在两个方向都衰减、范数有限的解，因此就是最小范数解。</li>
+<li>读出：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>∂</mi><mi>v</mi><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>∂</mi><msup><mi>I</mi><mi>v</mi></msup><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\partial v(k+1)/\partial I^v(k)=P(k+1)</annotation></semantics></math>。投影算子的迹等于它的维数，所以
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><mrow><mi mathvariant="normal">tr</mi><mo>&#8289;</mo></mrow><mspace width="0.167em"></mspace><mi>∂</mi><mi>v</mi><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>∂</mi><msup><mi>I</mi><mi>v</mi></msup><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F(s)=\frac1N\operatorname{tr}\,\partial v(k+1)/\partial I^v(k)</annotation></semantics></math>，对每个不是指数的
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+精确成立。
+<ul>
+<li>对比：因果解（整个源都向前传）给出的是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>I</mi><annotation encoding="application/x-tex">I</annotation></semantics></math>。区别就在”不稳定分量必须向后传”。</li>
+<li>直觉：要让解有限，增长方向只能从过去进来，衰减方向只能往未来走。数一数”能往未来走”的维数，就是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">NF(s)</annotation></semantics></math>。</li>
+</ul></li>
+</ol>
+<h3 id="part-2正则化前向-后向系统">Part 2：正则化前向-后向系统</h3>
+<ul>
+<li>最小范数解 = 正则化最小二乘在
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>→</mo><msup><mn>0</mn><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">\eta\to0^+</annotation></semantics></math>
+的极限。引入后向场
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">u(n)</annotation></semantics></math>
+后得到 2N
+维系统：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mi>U</mi><mo>+</mo><mi>K</mi><mi>V</mi><mo>=</mo><msup><mi>I</mi><mi>v</mi></msup><mo>,</mo><mspace width="0.222em"></mspace><mo>−</mo><msup><mi>K</mi><mi>T</mi></msup><mi>U</mi><mo>+</mo><mi>η</mi><mi>V</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\eta U+KV=I^v,\ -K^TU+\eta V=0</annotation></semantics></math>（Moonlight
+也引用了这个式子，与源码一致）。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+向前跑，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
+向后跑，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
+对应
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mi>T</mi></msup><annotation encoding="application/x-tex">K^T</annotation></semantics></math>，相当于
+RNN 的 adjoint 或反向传播。</li>
+</ul>
+<h3 id="part-3cavity-降到单个神经元">Part 3：cavity 降到单个神经元</h3>
+<ul>
+<li>加入第 0 号神经元。它的连接
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>0</mn><mi>i</mi></mrow></msub><mo>,</mo><msub><mi>J</mi><mrow><mi>i</mi><mn>0</mn></mrow></msub></mrow><annotation encoding="application/x-tex">J_{0i},J_{i0}</annotation></semantics></math>
+与原网络（reservoir）独立，原网络被扰动的量级是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>N</mi><mrow><mi>−</mi><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(N^{-1/2})</annotation></semantics></math>，线性响应即可。增益的扰动贡献最多
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>N</mi><mrow><mi>−</mi><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(N^{-1/2})</annotation></semantics></math>，可以忽略（这部分取代了
+AI 原推导里的 Gaussian conditioning）。</li>
+<li>按”包含几个 row/column 耦合”来数量级：含
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>0</mn><mi>i</mi></mrow></msub><msub><mi>J</mi><mrow><mi>j</mi><mn>0</mn></mrow></msub></mrow><annotation encoding="application/x-tex">J_{0i}J_{j0}</annotation></semantics></math>
+的核均值为零，丢弃；含
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mn>0</mn><mi>i</mi></mrow></msub><msub><mi>J</mi><mrow><mn>0</mn><mi>j</mi></mrow></msub></mrow><annotation encoding="application/x-tex">J_{0i}J_{0j}</annotation></semantics></math>
+或
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mi>i</mi><mn>0</mn></mrow></msub><msub><mi>J</mi><mrow><mi>j</mi><mn>0</mn></mrow></msub></mrow><annotation encoding="application/x-tex">J_{i0}J_{j0}</annotation></semantics></math>
+的核集中到
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math>，得到两个核
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>,</mo><msup><mi>n</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mi>γ</mi><mi>s</mi></msub><mo stretchy="false" form="prefix">⟨</mo><msub><mi>d</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo><msubsup><mi>R</mi><mn>00</mn><mrow><mi>v</mi><mi>u</mi></mrow></msubsup><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>,</mo><msup><mi>n</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><msub><mi>d</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⟩</mo></mrow><annotation encoding="application/x-tex">A(n,n&#39;)=\gamma_s\langle d_0(n)R^{vu}_{00}(n,n&#39;)d_0(n&#39;)\rangle</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>,</mo><msup><mi>n</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">⟨</mo><msubsup><mi>R</mi><mn>00</mn><mrow><mi>u</mi><mi>v</mi></mrow></msubsup><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>,</mo><msup><mi>n</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⟩</mo></mrow><annotation encoding="application/x-tex">P(n,n&#39;)=\langle R^{uv}_{00}(n,n&#39;)\rangle</annotation></semantics></math>，其中
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>γ</mi><mi>s</mi></msub><mo>=</mo><msubsup><mi>β</mi><mi>s</mi><mn>2</mn></msubsup><msup><mi>g</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\gamma_s=\beta_s^2g^2</annotation></semantics></math>。</li>
+<li>单格点方程：神经元本身服从标准 DMFT，即
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⟨</mo><msub><mi>ξ</mi><mn>0</mn></msub><msub><mi>ξ</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">⟩</mo><mo>=</mo><msup><mi>g</mi><mn>2</mn></msup><mo stretchy="false" form="prefix">⟨</mo><mi>ϕ</mi><mi>ϕ</mi><mo stretchy="false" form="postfix">⟩</mo></mrow><annotation encoding="application/x-tex">\langle\xi_0\xi_0\rangle=g^2\langle\phi\phi\rangle</annotation></semantics></math>，前向和后向场不反作用于它（单向结构）。前向和后向场满足
+2x2 块系统
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>η</mi><mi>I</mi><mo>+</mo><mi>A</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>L</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>−</mi><msup><mi>L</mi><mi>T</mi></msup></mtd><mtd columnalign="center" style="text-align: center"><mi>η</mi><mi>I</mi><mo>+</mo><msub><mi>γ</mi><mi>s</mi></msub><msub><mi>D</mi><mn>0</mn></msub><mi>P</mi><msub><mi>D</mi><mn>0</mn></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\begin{pmatrix}\eta I+A&amp;L\\-L^T&amp;\eta I+\gamma_s D_0PD_0\end{pmatrix}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
+是对角为 1、次对角为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><msub><mi>α</mi><mi>s</mi></msub></mrow><annotation encoding="application/x-tex">-\alpha_s</annotation></semantics></math>
+的双对角矩阵。</li>
+<li>求解流程：先解 DMFT，采样增益轨迹
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">d_0(n)</annotation></semantics></math>；然后从大
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>η</mi><annotation encoding="application/x-tex">\eta</annotation></semantics></math>
+开始迭代
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>,</mo><mi>P</mi></mrow><annotation encoding="application/x-tex">A,P</annotation></semantics></math>
+到自洽，连续减小
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>η</mi><annotation encoding="application/x-tex">\eta</annotation></semantics></math>；最后
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><msub><mrow><mi mathvariant="normal">lim</mi><mo>&#8289;</mo></mrow><mrow><mi>η</mi><mo>→</mo><msup><mn>0</mn><mo>+</mo></msup></mrow></msub><mo stretchy="false" form="prefix">⟨</mo><msubsup><mi>R</mi><mn>00</mn><mrow><mi>v</mi><mi>v</mi></mrow></msubsup><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>k</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⟩</mo></mrow><annotation encoding="application/x-tex">F(s)=\lim_{\eta\to0^+}\langle R^{vv}_{00}(k+1,k)\rangle</annotation></semantics></math>。参数
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+只通过
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mi>s</mi></msub><mo>,</mo><msub><mi>γ</mi><mi>s</mi></msub></mrow><annotation encoding="application/x-tex">\alpha_s,\gamma_s</annotation></semantics></math>
+进入。</li>
+<li>降维的本质：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>×</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">N\times N</annotation></semantics></math>
+随机矩阵沿时间的连乘，被换成一维时间序列上的两个核函数
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>,</mo><mi>P</mi></mrow><annotation encoding="application/x-tex">A,P</annotation></semantics></math>
+的不动点问题。</li>
+</ul>
+<h3 id="resultssec-3">Results（Sec 3）</h3>
+<ul>
+<li>理论还原了两个已知结果：零点附近的谱（circular
+law）和混沌相的最大指数（App A/B）。</li>
+<li>在 g=3 和 g=5 下，按 rank fraction
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mi>/</mi><mi>N</mi></mrow><annotation encoding="application/x-tex">i/N</annotation></semantics></math>
+画出的全谱与模拟吻合，“agree closely across the computed range of
+s”。图中还有
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mrow><mi>K</mi><mi>Y</mi></mrow></msub><mi>/</mi><mi>N</mi></mrow><annotation encoding="application/x-tex">D_{KY}/N</annotation></semantics></math>
+和熵率随 g 的曲线（Fig. 4）。具体数值见 PDF
+的图，源码正文没有列出。</li>
+</ul>
+<h2 id="跨学科桥梁">5. 跨学科桥梁</h2>
+<ul>
+<li>混沌理论（Oseledets 定理、Lyapunov 指数）+
+数值线性代数（最小范数解、dichotomy projector, Sacker-Sell spectrum）+
+统计物理（cavity / DMFT）+ 随机矩阵（circular law 校验）。</li>
+<li>AI 的第一版用的是更远的领域：Deninger
+定理（算子代数，Fuglede-Kadison 行列式），把”正指数之和”等同于传播算子的
+log-det，再用 matrix Dyson 方程和高斯条件化（AI methodology）。</li>
+<li>为什么组合有效：难的”谱计数”被转成线性代数里的”迹”，迹在 N
+大时可自平均 -&gt; 平均场方法适用。</li>
+<li>可复用套路：(1) 想算一个分布，先算累计分布 F(s)；(2) 把 F(s)
+写成某个算子的迹或响应；(3) N 大时用 cavity /
+平均场把迹降为单体自洽问题。</li>
+</ul>
+<h2 id="ai-方法论">6. AI 方法论</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Item</th>
+<th>Detail (quote + section)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Models / settings</td>
+<td>GPT-6 Astra “with Max thinking”（初始推导）；GPT-5.6 Sol
+偶尔替换；Claude Opus 5.5（代码、图、数值核对、写作）（AI
+methodology）</td>
+</tr>
+<tr>
+<td>Prompt (verbatim)</td>
+<td>“Great work so far. Next task: Derive the full N→∞ Lyapunov spectrum
+of the SCS model (see Engelken for numerics). Use whichever technique
+gets the result and is the most elegant/transparent. Ensure that your
+writeup is intelligible. Do not stop until you have nailed the answer.
+You must complete this task.”</td>
+</tr>
+<tr>
+<td>Session context</td>
+<td>“within an existing session in which the model had previously
+derived other results on the theory of random recurrent neural
+networks”</td>
+</tr>
+<tr>
+<td>Wall-clock time</td>
+<td>GPT-6 Astra “worked independently for 100
+minutes”；后续人机迭代总时长 not stated</td>
+</tr>
+<tr>
+<td>AI role vs human role</td>
+<td>AI：首个能与模拟吻合的推导（作者原以为解析不可解）；Claude
+写全部代码与图、逐步数值核对推导、起草部分段落。人：选题、要求透明、判断推导”complicated
+and somewhat mysterious”、主导找到物理本质并重写</td>
+</tr>
+<tr>
+<td>Verification</td>
+<td>单格点解 vs 大 N 模拟；还原已知极限（零点谱、最大指数）；Claude
+数值检查每一步</td>
+</tr>
+<tr>
+<td>What the human changed</td>
+<td>绕开 Deninger 定理和 log-det，改用最小范数 + forward-backward +
+cavity；把 AI 推导中每个部件赋予物理含义；推广到有限时间步
+δ；顺带给出该情形下 Deninger 定理的初等证明</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Prompt pattern takeaways:
+<ol type="1">
+<li>目标可验证：给出数值参照（Engelken
+numerics），而不是”假设结论正确”。</li>
+<li>方法放开 + 质量标准（elegant/transparent/intelligible）。</li>
+<li>持久性指令（Do not stop / must complete），配合长时间 Max
+thinking。</li>
+<li>热启动：同一 session 里已有相关推导的上下文。</li>
+<li>AI 答案是起点：发表价值来自人主导的”去神秘化”重推导。</li>
+</ol></li>
+</ul>
+<h2 id="前置知识地图从-ml-背景出发">7. 前置知识地图（从 ML
+背景出发）</h2>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+</colgroup>
+<thead>
+<tr>
+<th>Order</th>
+<th>Concept</th>
+<th>Plain explanation</th>
+<th>Why needed</th>
+<th>Resource</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Jacobian 与线性化</td>
+<td>小扰动如何被一步动力学放大或缩小</td>
+<td>切空间动力学 v(n+1)=M v(n)</td>
+<td>任意多元微积分；RNN 反向传播推导</td>
+</tr>
+<tr>
+<td>2</td>
+<td>SVD / 奇异值</td>
+<td>矩阵在各主方向的拉伸倍数</td>
+<td>λ 来自 Jacobian 连乘的奇异值</td>
+<td>Strang《线性代数》SVD 章</td>
+</tr>
+<tr>
+<td>3</td>
+<td>最小范数解 / 伪逆 / ridge</td>
+<td>欠定方程选最”短”的解；ridge η→0 极限</td>
+<td>Step 2 的核心</td>
+<td>ESL Ch.3（ridge）；Wikipedia: Moore-Penrose inverse</td>
+</tr>
+<tr>
+<td>4</td>
+<td>混沌与 Lyapunov 指数</td>
+<td>初值微差指数放大的速率</td>
+<td>全文对象</td>
+<td>Strogatz《Nonlinear Dynamics and Chaos》Ch.9-10</td>
+</tr>
+<tr>
+<td>5</td>
+<td>吸引子维度、KS 熵</td>
+<td>混沌”占几维”、“每秒产生多少信息”</td>
+<td>主要输出量</td>
+<td>Wikipedia: Kaplan-Yorke conjecture, Pesin’s formula</td>
+</tr>
+<tr>
+<td>6</td>
+<td>随机 RNN (SCS) 与相变</td>
+<td>J_ij 随机、强度 g&gt;1 进入混沌</td>
+<td>研究对象</td>
+<td>Sompolinsky et al. 1988 PRL；Sussillo &amp; Abbott 2009 (FORCE)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>平均场 / DMFT / cavity</td>
+<td>N 大时其余网络等效成高斯噪声场，自洽求解</td>
+<td>Step 3</td>
+<td>Mezard-Parisi-Virasoro cavity 入门；Helias &amp; Dahmen《Statistical
+Field Theory for Neural Networks》</td>
+</tr>
+<tr>
+<td>8</td>
+<td>(可选) 随机矩阵 circular law</td>
+<td>随机矩阵特征值均匀落在圆盘内</td>
+<td>校验稳定相的谱</td>
+<td>Wikipedia: Circular law</td>
+</tr>
+</tbody>
+</table>
+<h2 id="批判性思考">8. 批判性思考</h2>
+<ul>
+<li>假设：N→∞ 与 η→0
+可交换，未严格证明；单一遍历不变测度的假设沿用数值研究惯例（Sec 1.1,
+Discussion）。</li>
+<li>未覆盖：只针对 i.i.d. 高斯连接的率网络；有限 N
+修正、训练后网络、脉冲网络都未处理。</li>
+<li>我会怎么检验或扩展：在训练过的 RNN（低秩 +
+随机连接）上比较理论谱与数值 QR 谱；看 D_KY/N 随 g
+的曲线在不同非线性下是否普适。</li>
+<li>关于 AI
+署名：推导正确性的保证来自数值吻合，而非形式化证明；作者也提出可以用
+proof assistant 形式化（Discussion）。</li>
+</ul>
+<h2 id="启发">9. 启发</h2>
+<ul>
+<li>领域研究者：方法可直接推广到多群体（E/I）、低秩连接、互惠相关连接（Discussion
+原文）；也可尝试 looped transformer 推理动力学的 Lyapunov
+谱（Discussion, ref 49）。</li>
+<li>对 AI 辅助科研：
+<ul>
+<li>“以为不可解”的问题值得用前沿模型 + 长时间思考重试；</li>
+<li>设计可数值验证的目标，作为 AI 结果的验收门；</li>
+<li>人的价值在选题、判定”可理解性”、把黑箱推导变成物理图像。</li>
+</ul></li>
+<li>可能推动：大脑网络信息容量的定量理论；RNN
+稳定性分析；高维混沌系统的统一计算框架。注意：它精确量化了不可预测性，并不会消除混沌。</li>
+</ul>
+<h2 id="术语表">10. 术语表</h2>
+<ul>
+<li>Lyapunov exponent λ: 扰动沿某方向指数增长或衰减的速率。</li>
+<li>Lyapunov spectrum: 全部 N 个 λ 的分布。</li>
+<li>Derivative cocycle: 沿轨迹的 Jacobian 连乘。</li>
+<li>Extensive chaos: 正指数个数、吸引子维度、熵率都与 N 成正比。</li>
+<li>Kaplan-Yorke dimension D_KY: 用 λ 累加和估计的吸引子维度。</li>
+<li>KS entropy h_KS: 动力学产生信息的速率，约等于正 λ 之和。</li>
+<li>Diffeomorphism-invariant: 换任何光滑坐标都不变。</li>
+<li>Minimum-norm solution: 欠定线性方程中范数最小的解。</li>
+<li>Dichotomy projector: 投影到衰减方向子空间的算子。</li>
+<li>Cavity method:
+加入或移除一个单元，自洽地求其余系统对它影响的平均场方法。</li>
+<li>DMFT: 动力学平均场理论，把 N 体动力学化为单体 + 自洽高斯场。</li>
+<li>SCS model: Sompolinsky-Crisanti-Sommers 随机率网络，dx/dt = -x + J
+phi(x)，J 随机。</li>
+<li>Fuglede-Kadison determinant: 算子代数中无穷维算子的行列式推广（AI
+第一版推导用到）。</li>
+</ul>
+<hr />
+<p><em>Personal study notes: my own understanding based on the paper and
+listed references; may contain mistakes, if anything here differs from
+the paper, trust the paper. Paper copyright belongs to the authors;
+views are my own. Method: three-pass reading (三遍读论文法) after Mu Li
+(李沐) and S. Keshav. See <a href="../../about.html">About</a>.</em></p>
+<p class='license'>Notes &copy; sophiekeke, licensed under <a href='https://creativecommons.org/licenses/by-nc-sa/4.0/'>CC BY-NC-SA 4.0</a>: free to share and adapt for learning and discussion with attribution, not for commercial use; adaptations must use the same license. Papers belong to their authors; this site quotes them briefly for commentary. See <a href='../../about.html'>About</a>.</p></body>
+</html>

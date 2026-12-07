@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc 3.13" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Attention Is All You Need 精读报告（Transformer 原始论文）</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+  </style>
+  <link rel="stylesheet" href="../../style.css" />
+<link rel='alternate' type='application/rss+xml' title='Paper Reading Notes' href='../../feed.xml'></head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Attention Is All You Need 精读报告（Transformer
+原始论文）</h1>
+</header>
+<h1
+id="attention-is-all-you-need-精读报告transformer-原始论文">Attention Is
+All You Need 精读报告（Transformer 原始论文）</h1>
+<ul>
+<li>Paper: arXiv:1706.03762 (v7, 2023-08) | Vaswani, Shazeer, Parmar,
+Uszkoreit, Jones, Gomez, Kaiser, Polosukhin | Google Brain / Google
+Research / U Toronto | NeurIPS 2017 | 15 pages</li>
+<li>Sources: LaTeX source <code>src/*.tex</code> (formulas, tables),
+<code>paper.pdf</code> (figures). Secondary sources were used only for
+cross-checking.</li>
+<li>Type: method (new architecture) + empirical</li>
+<li>Tags: fields=cs.CL, cs.LG, systems/hardware-efficiency |
+problem=architecture design | bridge=information retrieval
+(query-key-value lookup) + GPU matrix multiplication -&gt; sequence
+modeling</li>
+<li>One-line verdict: replaces the RNN with “attention + feed-forward
+network”, turning sequence computation from step-by-step into fully
+parallel. This is the shared architecture behind every later
+GPT/BERT/Claude model.</li>
+</ul>
+<h2 id="三句话看懂">1. 三句话看懂</h2>
+<ol type="1">
+<li>问题：2017 年做翻译的主流是 RNN（LSTM）加 attention。RNN
+必须一个词一个词按顺序算，无法并行，训练慢；两个相隔很远的词之间信号要走
+O(n) 步，长距离依赖难学。</li>
+<li>核心想法：完全去掉循环和卷积，每个词直接用 attention
+去”查询”句子里所有其他词，一层之内任意两个位置的距离都是
+1；词序信息用位置编码补回来。</li>
+<li>结果：英译德 BLEU 28.4，比之前最好的模型（包括 ensemble）高 2
+分以上；训练成本只是对手的一小部分（8 块 P100 训练 3.5 天）。</li>
+</ol>
+<h2 id="第一遍值不值得读">2. 第一遍：值不值得读</h2>
+<ul>
+<li>结论（摘要）：“based solely on attention mechanisms, dispensing with
+recurrence and convolutions entirely”; “superior in quality while being
+more parallelizable and requiring significantly less time to
+train.”</li>
+<li>Fig. 1 是整体架构：左边 encoder、右边 decoder，各 6 层。Fig. 2 是
+scaled dot-product attention 和 multi-head attention。</li>
+<li>Table 1（Sec 4）说明”为什么选
+self-attention”：复杂度、并行度、路径长度三方面对比。</li>
+<li>Table 2 是 BLEU 与训练 FLOPs；Table 3
+是消融实验（ablation），对理解设计取舍最有用。</li>
+</ul>
+<h2 id="第二遍故事线">3. 第二遍：故事线</h2>
+<ul>
+<li>之前卡在哪里：RNN 的
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>t</mi></msub><annotation encoding="application/x-tex">h_t</annotation></semantics></math>
+依赖
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><annotation encoding="application/x-tex">h_{t-1}</annotation></semantics></math>，同一个句子内部无法并行（Introduction）；ConvS2S、ByteNet
+这类卷积模型可以并行，但远距离位置之间的路径随距离按
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mi>/</mi><mi>k</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n/k)</annotation></semantics></math>
+或
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mi>k</mi></msub><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(\log_k n)</annotation></semantics></math>
+增长（Background）。</li>
+<li>关键 insight：attention 本来是 RNN 的”配件”（Bahdanau
+2014），作者把配件变成了唯一的主体。一层 self-attention
+就把所有位置两两连起来，而且只需要矩阵乘法，正好是 GPU
+最擅长的运算。</li>
+<li>证据：Table 2 的 BLEU 加训练成本；Table 3
+消融（头数、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>k</mi></msub><annotation encoding="application/x-tex">d_k</annotation></semantics></math>、模型大小、dropout、位置编码）；把模型迁移到句法分析任务（WSJ
+only 达到 91.3 F1），说明架构是通用的。</li>
+</ul>
+<h2 id="第三遍核心机制第一性原理">4. 第三遍：核心机制（第一性原理）</h2>
+<h3 id="step-1-scaled-dot-product-attentionsec-3.2.1">Step 1: Scaled
+Dot-Product Attention（Sec 3.2.1）</h3>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><mo>,</mo><mi>K</mi><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">x</mi></mrow><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">\mathrm{Attention}(Q,K,V)=\mathrm{softmax}\!\left(\frac{QK^T}{\sqrt{d_k}}\right)V</annotation></semantics></math></p>
+<ul>
+<li>What：每个位置生成一个 query（“我想找什么”）、一个
+key（“我能被怎样找到”）和一个 value（“被找到后提供的内容”）。输出是所有
+value 的加权平均，权重由 query 和 key 的相似度（点积）经 softmax
+得到。</li>
+<li>Intuition：可以看成一个”软”的字典查询。普通字典是精确匹配一个
+key；attention 是对所有 key 打分，然后按分数混合它们的 value。</li>
+<li>为什么除以
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt><annotation encoding="application/x-tex">\sqrt{d_k}</annotation></semantics></math>（论文脚注原文推理）：若
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>,</mo><mi>k</mi></mrow><annotation encoding="application/x-tex">q,k</annotation></semantics></math>
+的各分量独立、均值 0、方差 1，则
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>⋅</mo><mi>k</mi><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><msub><mi>d</mi><mi>k</mi></msub></msubsup><msub><mi>q</mi><mi>i</mi></msub><msub><mi>k</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">q\cdot k=\sum_{i=1}^{d_k}q_ik_i</annotation></semantics></math>
+的方差为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>k</mi></msub><annotation encoding="application/x-tex">d_k</annotation></semantics></math>。点积数值变大会把
+softmax 推进饱和区，梯度变得极小；除以
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt><annotation encoding="application/x-tex">\sqrt{d_k}</annotation></semantics></math>
+正好把方差拉回 1。这是用一行统计推导解决工程问题的典型例子。</li>
+<li>ML 类比：等价于一个依赖输入的核回归（Nadaraya-Watson kernel
+regression），核是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">exp</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo>⋅</mo><mi>k</mi><mi>/</mi><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\exp(q\cdot k/\sqrt{d_k})</annotation></semantics></math>。</li>
+<li>Toy
+check：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Q</mi><annotation encoding="application/x-tex">Q</annotation></semantics></math>
+是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>×</mo><msub><mi>d</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">n\times d_k</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>K</mi><mi>T</mi></msup><annotation encoding="application/x-tex">K^T</annotation></semantics></math>
+是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>k</mi></msub><mo>×</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">d_k\times n</annotation></semantics></math>，所以
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">QK^T</annotation></semantics></math>
+是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>×</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">n\times n</annotation></semantics></math>
+的”谁看谁”矩阵；乘
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>V</mi><annotation encoding="application/x-tex">V</annotation></semantics></math>（<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>×</mo><msub><mi>d</mi><mi>v</mi></msub></mrow><annotation encoding="application/x-tex">n\times d_v</annotation></semantics></math>）后得到
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>×</mo><msub><mi>d</mi><mi>v</mi></msub></mrow><annotation encoding="application/x-tex">n\times d_v</annotation></semantics></math>。复杂度
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mi>d</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n^2 d)</annotation></semantics></math>，这就是后来”长上下文贵”的根源。</li>
+</ul>
+<h3 id="step-2-multi-head-attentionsec-3.2.2">Step 2: Multi-Head
+Attention（Sec 3.2.2）</h3>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">H</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><mo>,</mo><mi>K</mi><mo>,</mo><mi>V</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi></mrow><mo stretchy="false" form="prefix">(</mo><msub><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow><mn>1</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow><mi>h</mi></msub><mo stretchy="false" form="postfix">)</mo><msup><mi>W</mi><mi>O</mi></msup><mo>,</mo><mspace width="1.0em"></mspace><msub><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow><mi>i</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>Q</mi><msubsup><mi>W</mi><mi>i</mi><mi>Q</mi></msubsup><mo>,</mo><mi>K</mi><msubsup><mi>W</mi><mi>i</mi><mi>K</mi></msubsup><mo>,</mo><mi>V</mi><msubsup><mi>W</mi><mi>i</mi><mi>V</mi></msubsup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{MultiHead}(Q,K,V)=\mathrm{Concat}(\mathrm{head}_1,\dots,\mathrm{head}_h)W^O,\quad \mathrm{head}_i=\mathrm{Attention}(QW_i^Q,KW_i^K,VW_i^V)</annotation></semantics></math></p>
+<ul>
+<li>设置：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">h=8</annotation></semantics></math>
+个头，每个头
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>k</mi></msub><mo>=</mo><msub><mi>d</mi><mi>v</mi></msub><mo>=</mo><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub><mi>/</mi><mi>h</mi><mo>=</mo><mn>64</mn></mrow><annotation encoding="application/x-tex">d_k=d_v=d_{model}/h=64</annotation></semantics></math>，总计算量与单头全维度相近。</li>
+<li>Why：单个头只能算出一种加权平均，“averaging inhibits
+this”。多个头可以同时关注不同的子空间，例如一个看语法关系，一个看指代（附录可视化）。</li>
+<li>消融证据（Table 3 行 A）：单头比最佳设置差 0.9
+BLEU，头太多也会变差。</li>
+</ul>
+<h3 id="step-3-位置编码sec-3.5">Step 3: 位置编码（Sec 3.5）</h3>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><msub><mi>E</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mi>o</mi><mi>s</mi><mo>,</mo><mn>2</mn><mi>i</mi><mo stretchy="false" form="postfix">)</mo></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mi>p</mi><mi>o</mi><mi>s</mi><mi>/</mi><msup><mn>10000</mn><mrow><mn>2</mn><mi>i</mi><mi>/</mi><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="1.0em"></mspace><mi>P</mi><msub><mi>E</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mi>o</mi><mi>s</mi><mo>,</mo><mn>2</mn><mi>i</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mi>p</mi><mi>o</mi><mi>s</mi><mi>/</mi><msup><mn>10000</mn><mrow><mn>2</mn><mi>i</mi><mi>/</mi><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub></mrow></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">PE_{(pos,2i)}=\sin\!\left(pos/10000^{2i/d_{model}}\right),\quad PE_{(pos,2i+1)}=\cos\!\left(pos/10000^{2i/d_{model}}\right)</annotation></semantics></math></p>
+<ul>
+<li>Why needed：attention
+对输入顺序是置换不变的（打乱词序，输出只是跟着打乱），模型本身不知道词序，所以必须把位置信息加到
+embedding 上。</li>
+<li>Intuition：不同维度对应不同频率的正弦波，类似二进制计数里低位变化快、高位变化慢。对任意固定偏移
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><msub><mi>E</mi><mrow><mi>p</mi><mi>o</mi><mi>s</mi><mo>+</mo><mi>k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">PE_{pos+k}</annotation></semantics></math>
+是
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><msub><mi>E</mi><mrow><mi>p</mi><mi>o</mi><mi>s</mi></mrow></msub></mrow><annotation encoding="application/x-tex">PE_{pos}</annotation></semantics></math>
+的线性函数（旋转），方便模型学”相对位置”。这正是后来
+RoPE（旋转位置编码）的思想源头。</li>
+<li>消融（Table 3 行 E）：可学习的位置 embedding
+效果几乎相同；选正弦版本是因为它可能外推到更长的序列。</li>
+</ul>
+<h3 id="step-4-一层-transformer-的其余部件sec-3.1-3.3-3.4">Step 4: 一层
+Transformer 的其余部件（Sec 3.1, 3.3, 3.4）</h3>
+<ul>
+<li>残差 + LayerNorm：每个子层输出
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">N</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>+</mo><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">b</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">r</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{LayerNorm}(x+\mathrm{Sublayer}(x))</annotation></semantics></math>，即
+Post-LN；后来大模型普遍改用 Pre-LN，训练更稳。</li>
+<li>FFN：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">F</mi><mi mathvariant="normal">N</mi></mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>x</mi><msub><mi>W</mi><mn>1</mn></msub><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>W</mi><mn>2</mn></msub><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\mathrm{FFN}(x)=\max(0,xW_1+b_1)W_2+b_2</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub><mo>=</mo><mn>512</mn></mrow><annotation encoding="application/x-tex">d_{model}=512</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mrow><mi>f</mi><mi>f</mi></mrow></msub><mo>=</mo><mn>2048</mn></mrow><annotation encoding="application/x-tex">d_{ff}=2048</annotation></semantics></math>，对每个位置独立计算。attention
+负责”在位置之间搬运信息”，FFN 负责”在每个位置内部加工信息”。</li>
+<li>Decoder 的 mask：softmax 前把未来位置设为
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mi>∞</mi></mrow><annotation encoding="application/x-tex">-\infty</annotation></semantics></math>，保证预测第
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>
+个词只能看前面的词。这就是 GPT（decoder-only）的核心机制。</li>
+<li>三种 attention：encoder 内部 self-attention、decoder 内部 masked
+self-attention、encoder-decoder cross-attention（query 来自 decoder，key
+和 value 来自 encoder）。</li>
+<li>embedding 与输出 softmax 前的线性层共享权重，embedding 乘以
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub></msqrt><annotation encoding="application/x-tex">\sqrt{d_{model}}</annotation></semantics></math>。</li>
+</ul>
+<h3 id="step-5-为什么-self-attention-更好sec-4-table-1">Step 5: 为什么
+self-attention 更好（Sec 4, Table 1）</h3>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Complexity per layer</th>
+<th>Sequential ops</th>
+<th>Max path length</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Self-Attention</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mi>d</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n^2 d)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></td>
+</tr>
+<tr>
+<td>Recurrent</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><msup><mi>d</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n d^2)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></td>
+</tr>
+<tr>
+<td>Convolutional</td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mi>n</mi><msup><mi>d</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(k n d^2)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mi>k</mi></msub><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(\log_k n)</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>当序列长度
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>&lt;</mo></mrow><annotation encoding="application/x-tex">n&lt;</annotation></semantics></math>
+表示维度
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math>
+时（2017 年翻译任务的句子基本如此），self-attention
+反而更省计算；路径长度为 1，梯度可以直接从任意位置传到任意位置。</li>
+<li>代价：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+很大时
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math>
+成为瓶颈。论文已经提出”限制在邻域
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>
+内”的方案，这是后来 sparse / sliding-window attention 的源头。</li>
+</ul>
+<h3 id="训练细节sec-5">训练细节（Sec 5）</h3>
+<ul>
+<li>数据：WMT14 英德约 4.5M 句对（BPE，约 37K 词表）；英法 36M 句。每个
+batch 约 25K 源 token 加 25K 目标 token。</li>
+<li>硬件：8 块 P100。base 模型 100K steps 约 12 小时；big 模型 300K
+steps 约 3.5 天。</li>
+<li>优化：Adam（<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>β</mi><mn>2</mn></msub><mo>=</mo><mn>0.98</mn></mrow><annotation encoding="application/x-tex">\beta_2=0.98</annotation></semantics></math>），warmup
+4000 步后学习率按
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mtext mathvariant="normal">step</mtext><mrow><mi>−</mi><mn>0.5</mn></mrow></msup><annotation encoding="application/x-tex">\text{step}^{-0.5}</annotation></semantics></math>
+衰减：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>l</mi><mi>r</mi><mi>a</mi><mi>t</mi><mi>e</mi><mo>=</mo><msubsup><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow><mrow><mi>−</mi><mn>0.5</mn></mrow></msubsup><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msup><mtext mathvariant="normal">step</mtext><mrow><mi>−</mi><mn>0.5</mn></mrow></msup><mo>,</mo><mspace width="0.222em"></mspace><mtext mathvariant="normal">step</mtext><mo>⋅</mo><msup><mtext mathvariant="normal">warmup</mtext><mrow><mi>−</mi><mn>1.5</mn></mrow></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">lrate=d_{model}^{-0.5}\min(\text{step}^{-0.5},\ \text{step}\cdot\text{warmup}^{-1.5})</annotation></semantics></math>。warmup
+加衰减至今仍是标配。</li>
+<li>正则：residual dropout 0.1；label smoothing 0.1（会降低
+perplexity，但提高 BLEU）。推理时对最后 5 或 20 个 checkpoint
+取平均，beam size 4。</li>
+</ul>
+<h2 id="跨学科桥梁">5. 跨学科桥梁</h2>
+<ul>
+<li>信息检索：query/key/value
+直接借用数据库查询的概念，变成可微分的”软查询”。</li>
+<li>硬件和系统：设计目标之一是”最少的串行操作”。选择点积 attention
+而不是 additive attention，是因为前者”can be implemented using highly
+optimized matrix multiplication code”（Sec
+3.2.1）。这是架构与硬件协同设计（hardware-aware
+design）的早期范例。</li>
+<li>统计：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt><annotation encoding="application/x-tex">\sqrt{d_k}</annotation></semantics></math>
+缩放来自方差分析；label smoothing 本质是对输出分布加先验。</li>
+<li>信号处理：正弦位置编码就是多频率的傅里叶基。</li>
+<li>可复用套路：(1)
+找出主流方法里真正起作用的组件（attention），删掉其余部分；(2)
+把计算形式对齐到硬件最擅长的运算；(3)
+用一张”复杂度、并行度、路径长度”的对比表把设计理由讲清楚。</li>
+</ul>
+<h2
+id="这篇论文如何成为-llm-的地基本文无-ai-参与替换原-ai-方法论一节">6.
+这篇论文如何成为 LLM 的地基（本文无 AI 参与，替换原 AI 方法论一节）</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>原论文组件</th>
+<th>后来的演变</th>
+<th>代表</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decoder + causal mask</td>
+<td>去掉 encoder，只保留 decoder，做下一个词预测</td>
+<td>GPT 系列、Claude、LLaMA</td>
+</tr>
+<tr>
+<td>Encoder（双向 self-attention）</td>
+<td>只保留 encoder，做掩码语言模型</td>
+<td>BERT</td>
+</tr>
+<tr>
+<td>正弦位置编码</td>
+<td>旋转位置编码，长上下文外推</td>
+<td>RoPE（LLaMA 等）</td>
+</tr>
+<tr>
+<td>Post-LN</td>
+<td>Pre-LN / RMSNorm，训练更稳</td>
+<td>GPT-2 之后普遍采用</td>
+</tr>
+<tr>
+<td>ReLU FFN</td>
+<td>GLU 类激活，更大的 FFN，或混合专家</td>
+<td>SwiGLU、MoE</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math>
+attention</td>
+<td>IO 感知的高效实现、稀疏或滑动窗口、KV cache</td>
+<td>FlashAttention、Longformer</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>研究方法上的启发（作者贡献脚注，ms.tex）：Jakob 提出用
+self-attention 替换 RNN；Noam 提出 scaled dot-product、multi-head
+和无参数位置编码；Niki 实现并调了”countless model variants”；Lukasz 和
+Aidan 写了 tensor2tensor 框架，“massively accelerating our
+research”。也就是说，突破来自”一个大胆的想法 + 大量快速变体实验 +
+好的实验基础设施”。</li>
+<li>那时没人预料到的事：论文定位是”翻译模型”，只在结论里提到”extend to
+other modalities”；后来它统一了文本、图像（ViT）、语音和多模态，scaling
+law 也在这个架构上被发现。</li>
+</ul>
+<h2 id="前置知识地图从-ml-背景出发">7. 前置知识地图（从 ML
+背景出发）</h2>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+</colgroup>
+<thead>
+<tr>
+<th>Order</th>
+<th>Concept</th>
+<th>Plain explanation</th>
+<th>Why needed</th>
+<th>Resource</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Embedding</td>
+<td>词变成向量，相似的词距离近</td>
+<td>输入表示</td>
+<td>d2l.ai 第 15 章 word2vec</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Seq2seq + RNN/LSTM</td>
+<td>encoder 把句子压成向量，decoder 逐词生成</td>
+<td>理解它要替代什么</td>
+<td>d2l.ai 第 9-10 章</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Bahdanau attention</td>
+<td>decoder 每一步回看 encoder 的所有状态并加权</td>
+<td>Transformer 的前身</td>
+<td>d2l.ai 第 11.4 节</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Softmax 饱和与梯度</td>
+<td>输入越大，softmax 越接近 one-hot，梯度越接近 0</td>
+<td>理解
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt><annotation encoding="application/x-tex">\sqrt{d_k}</annotation></semantics></math></td>
+<td>任意深度学习教材</td>
+</tr>
+<tr>
+<td>5</td>
+<td>残差连接 + LayerNorm</td>
+<td>让深网络能训练</td>
+<td>每个子层都用到</td>
+<td>ResNet 论文；d2l.ai 第 8.6 节</td>
+</tr>
+<tr>
+<td>6</td>
+<td>BLEU</td>
+<td>机器翻译与参考译文的 n-gram 重合度</td>
+<td>看懂结果表</td>
+<td>Wikipedia: BLEU</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Transformer 全貌</td>
+<td>本文</td>
+<td>—</td>
+<td>d2l.ai 第 11 章 “Attention Mechanisms and Transformers”；李沐 B
+站”Transformer 论文逐段精读”（视频，本报告未引用其内容）；Jay Alammar
+“The Illustrated Transformer”；Harvard NLP “The Annotated
+Transformer”（逐行代码）</td>
+</tr>
+<tr>
+<td>8</td>
+<td>动手实现</td>
+<td>自己写 scaled dot-product attention 和 multi-head attention，并验证
+shape 和每行权重和为 1</td>
+<td>把公式变成直觉</td>
+<td>掘金文章第 9 节的 PyTorch 代码（）；Tensor2Tensor 官方实现</td>
+</tr>
+<tr>
+<td>9</td>
+<td>下一步：LLM 推理时代路线</td>
+<td>从 Transformer 到 GPT-2/3、scaling
+law、RLHF/RLVR、对齐、世界模型</td>
+<td>读完本文后往哪走</td>
+<td>NYU CS-GY 9223 L（Pavel Izmailov，2026
+秋）：izmailovpavel.github.io/ny_fall26_lm_rl_grad.html，见</td>
+</tr>
+</tbody>
+</table>
+<h2 id="批判性思考">8. 批判性思考</h2>
+<ul>
+<li>数字不一致：英法 BLEU 在摘要和 Table 2 中是 41.8，但正文 Sec 6.1
+写的是 41.0（源码 results.tex 第 39
+行）。可能是后续版本更新结果后正文没改，引用时以表格为准。[observed in
+source]</li>
+<li>解释力有限：多头为什么有效、位置编码为什么
+work，论文给的主要是直觉加消融，没有理论证明；Table 3 行 B 也提到”a more
+sophisticated compatibility function than dot product may be
+beneficial”。</li>
+<li>评测面窄：只有两个翻译任务加一个句法分析任务，单次运行，没有报方差或多
+seed。</li>
+<li>复杂度：<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math>
+被论文承认但只留作 future
+work，这个问题直到今天仍是长上下文的核心成本。</li>
+<li>公平性：模型对比主要按 BLEU 和估算的 FLOPs（训练时长 x GPU 数 x
+估计算力），FLOPs 是估算值，不是实测值。</li>
+</ul>
+<h2 id="启发">9. 启发</h2>
+<ul>
+<li>对研究者：先问”这个系统里真正起作用的是什么”，然后大胆删掉其余部分。好的架构
+= 好的归纳偏置 + 与硬件匹配的计算形式。</li>
+<li>对 AI 辅助科研：这篇代表”人类团队 + 快速实验基础设施”的范式；对比
+Lyapunov 那篇（AI
+做推导，人做解释），两者的共同点是快速、可验证的反馈循环。</li>
+<li>它推动了：GPT/BERT 预训练范式、scaling
+law、多模态统一架构，以及专门为 attention 优化的硬件和内核。</li>
+</ul>
+<h2 id="术语表">10. 术语表</h2>
+<ul>
+<li>Sequence transduction: 把一个序列变成另一个序列（例如翻译）。</li>
+<li>Self-attention: query、key、value 都来自同一个序列的
+attention。</li>
+<li>Cross-attention: query 来自 decoder，key 和 value 来自
+encoder。</li>
+<li>Causal mask: 屏蔽未来位置，保证自回归生成。</li>
+<li>Multi-head: 多组并行的 attention，各自使用不同的投影。</li>
+<li>Positional encoding: 加到 embedding 上的位置信号。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mrow><mi>m</mi><mi>o</mi><mi>d</mi><mi>e</mi><mi>l</mi></mrow></msub><annotation encoding="application/x-tex">d_{model}</annotation></semantics></math>
+/
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>k</mi></msub><annotation encoding="application/x-tex">d_k</annotation></semantics></math>
+/
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mrow><mi>f</mi><mi>f</mi></mrow></msub><annotation encoding="application/x-tex">d_{ff}</annotation></semantics></math>
+/
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math>:
+模型宽度 512 / 每个头的 key 维度 64 / FFN 内层宽度 2048 / 头数
+8（base）。</li>
+<li>BLEU: 翻译质量指标，越高越好。</li>
+<li>Label smoothing: 把 one-hot
+标签的一部分概率分给其他类，防止过度自信。</li>
+<li>Warmup: 训练初期线性增大学习率。</li>
+<li>Checkpoint averaging: 对最后若干个 checkpoint 的权重取平均。</li>
+</ul>
+<hr />
+<p><em>Personal study notes: my own understanding based on the paper and
+listed references; may contain mistakes, if anything here differs from
+the paper, trust the paper. Paper copyright belongs to the authors;
+views are my own. Method: three-pass reading (三遍读论文法) after Mu Li
+(李沐) and S. Keshav. See <a href="../../about.html">About</a>.</em></p>
+<p class='license'>Notes &copy; sophiekeke, licensed under <a href='https://creativecommons.org/licenses/by-nc-sa/4.0/'>CC BY-NC-SA 4.0</a>: free to share and adapt for learning and discussion with attribution, not for commercial use; adaptations must use the same license. Papers belong to their authors; this site quotes them briefly for commentary. See <a href='../../about.html'>About</a>.</p></body>
+</html>
